@@ -33,7 +33,7 @@ cargo build --release
 ```
 
 Installer (`setup.exe`, includes the Agora DLLs): `bunx @tauri-apps/cli@2.12.6 build`
--> `target/release/bundle/nsis/`. Releases on GitHub have a ready `setup.exe`.
+-> `target/release/bundle/nsis/`. The installer is not stored in git.
 
 ## First start: what you need
 
