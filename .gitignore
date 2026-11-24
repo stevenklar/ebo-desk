@@ -1,0 +1,18 @@
+# build output
+target/
+gen/
+dist/
+node_modules/
+
+# third-party SDKs (Agora license, fetched by scripts/fetch-deps.ps1)
+agora/
+ui/vendor/
+
+# never commit secrets or logs
+keys.env
+*.env
+keys_raw.txt
+*.log
+*.apk
+*.xapk
+*.so

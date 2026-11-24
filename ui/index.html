@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EBO Desk</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- ===== Top bar ===== -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><span></span><span></span></span>
+      <span>EBO Desk</span>
+    </div>
+    <div class="crumbs" id="crumbs"></div>
+    <div class="top-actions">
+      <button class="ghost" id="btn-back" hidden>Robots</button>
+      <button class="ghost icon" id="btn-settings" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- ===== Robot list ===== -->
+  <main id="view-list" class="view">
+    <div class="list-head">
+      <h1>Your robots</h1>
+      <button class="ghost" id="btn-refresh">Refresh</button>
+    </div>
+    <div id="robot-grid" class="robot-grid"></div>
+    <p id="list-status" class="status"></p>
+  </main>
+
+  <!-- ===== Drive view ===== -->
+  <main id="view-drive" class="view" hidden>
+    <section class="stage">
+      <canvas id="video-canvas" class="video"></canvas>
+      <div id="sleep-overlay" class="sleep-overlay" hidden>
+        <div>
+          <p>EBO is sleeping to save battery.</p>
+          <button id="sleep-wake" class="primary">Wake up EBO</button>
+        </div>
+      </div>
+      <div id="video-msg" class="video-msg">Connecting…</div>
+
+      <div class="hud hud-top">
+        <span class="pill" id="hud-conn"><i class="dot"></i><b>offline</b></span>
+        <span class="pill" id="hud-batt" title="Battery">
+          <svg viewBox="0 0 24 24"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/></svg>
+          <b>–</b>
+        </span>
+        <span class="pill" id="hud-wifi" title="Wi-Fi">
+          <svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>
+          <b>–</b>
+        </span>
+        <span class="pill" id="hud-task" hidden><b></b></span>
+      </div>
+
+      <div class="joy" id="joy" aria-label="Drive joystick">
+        <div class="joy-knob" id="joy-knob"></div>
+      </div>
+
+      <div class="keys-hint" id="keys-hint">
+        <div class="keycaps">
+          <kbd data-k="w">W</kbd><br>
+          <kbd data-k="a">A</kbd><kbd data-k="s">S</kbd><kbd data-k="d">D</kbd>
+        </div>
+        <span>drive · <kbd>Shift</kbd> boost · <kbd>Space</kbd> stop<br><kbd>T</kbd> hold to talk · <kbd>P</kbd> photo</span>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="card">
+        <h2>Drive</h2>
+        <label class="row">
+          <span>Speed</span>
+          <input type="range" id="speed" min="1" max="100" value="50">
+          <output id="speed-out">50</output>
+        </label>
+        <div class="seg" id="move-mode" role="radiogroup" aria-label="Driving mode">
+          <button data-v="0">Smooth</button><button data-v="1">Racing</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-dock">Go to dock</button>
+          <button id="btn-avoid" class="toggle" title="Robot avoids obstacles">Avoid obstacles</button>
+          <button id="btn-roam" class="toggle" title="Robot drives around by itself">Roam</button>
+          <button id="btn-laser" class="toggle" hidden>Laser</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Camera</h2>
+        <div class="seg" id="night" role="radiogroup" aria-label="Night vision">
+          <button data-v="0">Auto</button><button data-v="1">Day</button><button data-v="2">Night</button>
+        </div>
+        <div class="seg" id="quality" role="radiogroup" aria-label="Video quality">
+          <button data-v="1">Low</button><button data-v="2">Medium</button><button data-v="3">High</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-wake">Wake</button>
+          <button id="btn-sleep">Sleep</button>
+          <button id="btn-photo" title="Save a photo (P)">Photo</button>
+          <button id="btn-full">Full screen</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Sound</h2>
+        <label class="row">
+          <span>Volume</span>
+          <input type="range" id="volume" min="0" max="100" value="60">
+          <output id="volume-out">60</output>
+        </label>
+        <div class="btn-row">
+          <button id="btn-listen" class="toggle">Listen</button>
+          <button id="btn-talk" class="toggle" title="Hold to talk (or hold T)">Hold to talk</button>
+        </div>
+        <form id="say-form" class="say">
+          <input id="say-text" placeholder="Make EBO say something…" autocomplete="off">
+          <button type="submit">Say</button>
+        </form>
+      </div>
+
+      <details class="card log-card">
+        <summary>Message log</summary>
+        <pre id="log"></pre>
+      </details>
+    </aside>
+  </main>
+
+  <!-- ===== Settings dialog ===== -->
+  <dialog id="settings">
+    <form id="settings-form" method="dialog">
+      <h2>Settings</h2>
+      <p class="hint">Your Enabot (EBO HOME) account. The password and keys are saved in Windows Credential Manager.</p>
+      <label>Email<input name="email" type="email" required></label>
+      <label>Password<input name="password" type="password" placeholder="(unchanged)"></label>
+      <div class="two">
+        <label>Region<input name="region" placeholder="DE"></label>
+        <label>Server<input name="host" placeholder="ebox-eu.enabotserverintl.com"></label>
+      </div>
+      <h3>App keys</h3>
+      <p class="hint">Two 16-character keys from your own copy of the EBO HOME app. See README.md for how to get them.</p>
+      <label>payload_key<input name="payload_key" type="password" placeholder="(unchanged)" spellcheck="false"></label>
+      <label>sign_key<input name="sign_key" type="password" placeholder="(unchanged)" spellcheck="false"></label>
+      <details>
+        <summary>Advanced</summary>
+        <label>Auto-sleep after (minutes, 0 = never)<input name="sleep_minutes" type="number" min="0" max="240"></label>
+        <label>Agora App ID<input name="app_id" spellcheck="false"></label>
+      </details>
+      <p id="settings-err" class="err"></p>
+      <div class="dialog-actions">
+        <button value="cancel" formnovalidate class="ghost">Cancel</button>
+        <button value="save" id="settings-save" class="primary">Save &amp; connect</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/agora-rtc.js"></script>
+  <script src="vendor/agora-rtm.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
