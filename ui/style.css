@@ -218,25 +218,12 @@ dialog details { display: flex; flex-direction: column; gap: 10px; }
 .eye-tile small { color: var(--muted); font-size: 11.5px; }
 .eye-tile.on { border-color: var(--accent); background: rgba(79,195,255,.1); }
 .eye-tile.on small { color: var(--accent); }
-.pupils i { display: block; width: 10px; height: 16px; border-radius: 6px; background: var(--accent); box-shadow: 0 0 8px var(--accent); }
-.s2 .pupils i { height: 6px; border-radius: 6px 6px 2px 2px; margin-top: 6px; }
-.s3 .pupils i { width: 14px; height: 14px; border-radius: 50%; }
-.s4 .pupils i { height: 4px; width: 14px; border-radius: 3px; }
-.s5 .pupils i { background: #ff8bd1; box-shadow: 0 0 8px #ff8bd1; border-radius: 50% 50% 40% 40%; }
-.s6 .pupils i { background: var(--good); box-shadow: 0 0 8px var(--good); transform: rotate(20deg); }
-.s6 .pupils i + i { transform: rotate(-20deg); }
+.num { font: 600 16px "Segoe UI", sans-serif; color: var(--accent); text-shadow: 0 0 8px var(--accent); letter-spacing: 6px; }
+.num::before, .num::after { content: "●"; font-size: 12px; }
 .clock { font: 600 14px "Segoe UI", sans-serif; color: var(--accent); text-shadow: 0 0 8px var(--accent); }
 .m2.s2 .clock { color: var(--warn); text-shadow: 0 0 8px var(--warn); }
 .star { color: var(--warn); font-size: 18px; text-shadow: 0 0 8px var(--warn); }
 
-/* preset grids (tricks / robot sounds) */
-.presets { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
-.preset { padding: 6px 2px; display: flex; flex-direction: column; align-items: center; min-height: 40px; justify-content: center; }
-.preset b { font-variant-numeric: tabular-nums; font-weight: 600; }
-.preset small { font-size: 10px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.preset.named { grid-column: span 2; background: linear-gradient(160deg, #263150, var(--card-2)); }
-.preset.on { border-color: var(--accent); color: var(--accent); }
-.namer { position: sticky; bottom: 0; z-index: 2; border-color: var(--accent-2); }
 
 /* my sounds */
 .drop {
@@ -265,3 +252,12 @@ dialog details { display: flex; flex-direction: column; gap: 10px; }
 .switch input:checked + i { background: var(--accent-2); border-color: var(--accent); }
 .switch input:checked + i::after { left: 18px; background: #fff; }
 .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* signal + recording */
+#hud-signal.ok { color: var(--good); }
+#hud-signal.warn { color: var(--warn); }
+#hud-signal.bad { color: var(--bad); }
+.pill.rec { color: #fff; background: rgba(200,30,40,.75); border-color: rgba(255,120,120,.5); }
+.pill.rec .dot { background: #fff; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.rec-btn.on { background: rgba(255,107,107,.18); border-color: var(--bad); color: var(--bad); }

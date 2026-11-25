@@ -15,7 +15,7 @@ const OP = {
   QUALITY: 102055, SPEED: 103009, MOVE_MODE: 103011, DOCK: 103043,
   LASER: 103051, SAY: 103501,
   TALK: 102003, ROAM: 101061, AVOID: 103045, MOTION_GET: 103021, MOTION: 103022, MOTION_ECHO: 103024,
-  EYES: 104057, PLAY_MOTION: 103005, PLAY_VOICE: 103007, ROTATE: 103001, TALK_VOL: 102031,
+  EYES: 104057, ROTATE: 103001, TALK_VOL: 102031,
   IMAGE_STYLE: 102057, SPORTS_REC: 101049, CALL_REC: 103071, UPLOAD_CLOUD: 104099, AI_ASK: 103301,
 };
 const QUIET = new Set([OP.TELEMETRY, OP.HEARTBEAT, OP.MOVE]);
@@ -146,6 +146,8 @@ function send(id, data) {
   if (!QUIET.has(id)) log("→", id, data ?? "");
   pump();
 }
+
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej({ code: "timeout", message: `no answer in ${ms / 1000} s` }), ms))]);
 
 // Publish with a short timeout so one slow send never blocks the others.
 function publishRaw(m) {
@@ -395,6 +397,14 @@ async function connectVideo() {
     // sound file finished (713) or failed (714): free the audio track again
     const mix = /^mixing state (\d+)/.exec(msg);
     if (mix) onMixing(Number(mix[1]));
+    // "quality <uid> <q>": uid 0 = this PC's download, robot uid = the robot's upload
+    const q = /^quality (\d+) (\d+)/.exec(msg);
+    if (q && (q[1] === "0" || q[1] === String(sess?.robot_rtc_uid))) {
+      quality[q[1] === "0" ? "pc" : "robot"] = Number(q[2]);
+      renderQuality();
+    }
+    const rec = /^recorder state (\d+) reason (\d+)/.exec(msg);
+    if (rec) onRecorder(Number(rec[1]), Number(rec[2]));
     // token expiry, or connection state 5 = FAILED
     if (/^token-/.test(msg) || /^connection state 5 /.test(msg)) setTimeout(() => reconnect("video: " + msg), 500);
   };
@@ -420,12 +430,14 @@ async function stopDrive() {
   timers = [];
   keys.clear(); joyVec = null;
   if (rtm && sess) {
-    try { await rtm.publish(sess.robot_rtm, enc.encode(JSON.stringify({ id: OP.MOVE, type: 0, timestamp: Date.now(), sid, data: { lx: 0, ly: 0, rx: 0, ry: 0, buttons: 1 } })), { channelType: "USER" }); } catch {}
+    try { await withTimeout(rtm.publish(sess.robot_rtm, enc.encode(JSON.stringify({ id: OP.MOVE, type: 0, timestamp: Date.now(), sid, data: { lx: 0, ly: 0, rx: 0, ry: 0, buttons: 1 } })), { channelType: "USER" }), 1000); } catch {}
   }
+  if (recording) await stopRecording(true);
+  quality.robot = quality.pc = 0; renderQuality();
   if (talking) await setTalk(false);
   if (soundPlaying) { soundPlaying = null; renderSounds(); }
   if (videoOn) { videoOn = false; try { await invoke("video_stop"); } catch {} }
-  if (rtm) { try { await rtm.logout(); } catch {} rtm = null; }
+  if (rtm) { const old = rtm; rtm = null; try { await withTimeout(old.logout(), 2000); } catch {} }
   sess = null; pendingMove = null; sendQ = []; robotOnline = null;
   { const c = $("#video-canvas"); c.getContext("2d").clearRect(0, 0, c.width, c.height); }
   setConn("offline");
@@ -586,7 +598,7 @@ $("#btn-full").onclick = () => {
 $("#btn-listen").onclick = async () => {
   listenOn = !listenOn;
   $("#btn-listen").classList.toggle("on", listenOn);
-  send(OP.LISTEN, { type: 1, open: listenOn ? 1 : 0 });
+  if (!recording) send(OP.LISTEN, { type: 1, open: listenOn ? 1 : 0 });
   try { await invoke("video_listen", { on: listenOn }); } catch (e) { log("listen", errText(e)); }
 };
 $("#say-form").addEventListener("submit", (e) => {
@@ -662,7 +674,7 @@ $("#ask-form").addEventListener("submit", (e) => {
 // mode 1 = moving eyes (style 1..6), 2 = clock (style 1..2), 3 = custom (made in the EBO HOME app).
 // The robot does not report the eyes back, so we remember the last choice.
 const EYES = [
-  ...[1, 2, 3, 4, 5, 6].map((n) => ({ mode: 1, style: n, label: `Eyes ${n}` })),
+  ...[1, 2, 3, 4, 5, 6].map((n) => ({ mode: 1, style: n, label: `Style ${n}` })),
   { mode: 2, style: 1, label: "Clock 1" }, { mode: 2, style: 2, label: "Clock 2" },
   { mode: 3, style: 1, label: "Custom" },
 ];
@@ -675,7 +687,7 @@ function renderEyes() {
   for (const e of EYES) {
     const b = document.createElement("button");
     b.className = `eye-tile m${e.mode} s${e.style}` + (cur === eyesKey(e) ? " on" : "");
-    b.innerHTML = e.mode === 2 ? `<span class="clock">12:00</span>` : e.mode === 3 ? `<span class="star">★</span>` : `<span class="pupils"><i></i><i></i></span>`;
+    b.innerHTML = e.mode === 2 ? `<span class="clock">12:00</span>` : e.mode === 3 ? `<span class="star">★</span>` : `<span class="num">${e.style}</span>`;
     b.append(Object.assign(document.createElement("small"), { textContent: e.label }));
     b.onclick = () => {
       send(OP.EYES, {
@@ -692,46 +704,70 @@ function renderEyes() {
 }
 renderEyes();
 
-// ---------------- tricks + robot sounds (built-in presets 0..30, names unknown) ----------------
-// You can name a preset after you saw/heard it. Names stay on this PC.
-const PRESETS = {
-  motion: { op: OP.PLAY_MOTION, key: "moveId", el: "#motions", word: "trick" },
-  voice: { op: OP.PLAY_VOICE, key: "voiceId", el: "#voices", word: "sound" },
-};
-let naming = null; // {kind, id}
-function presetNames(kind) { try { return JSON.parse(localStorage.getItem("names." + kind) || "{}"); } catch { return {}; } }
-function renderPresets(kind) {
-  const p = PRESETS[kind], names = presetNames(kind), box = $(p.el);
-  box.innerHTML = "";
-  for (let id = 0; id <= 30; id++) {
-    const b = document.createElement("button");
-    b.className = "preset" + (names[id] ? " named" : "") + (naming && naming.kind === kind && naming.id === id ? " on" : "");
-    b.innerHTML = `<b>${id}</b><small></small>`;
-    b.querySelector("small").textContent = names[id] || "";
-    b.title = names[id] ? `${names[id]} (#${id})` : `#${id}`;
-    b.onclick = () => {
-      send(p.op, { cycleMode: 0, [p.key]: id });
-      naming = { kind, id };
-      $("#namer").hidden = false;
-      $("#namer-input").value = names[id] || "";
-      $("#namer-input").placeholder = `Name ${p.word} #${id}…`;
-      renderPresets("motion"); renderPresets("voice");
-    };
-    box.append(b);
+// ---------------- signal quality (why the video freezes) ----------------
+// Agora rates each link every 2 s: 1 excellent, 2 good, 3 poor, 4 bad, 5 very bad, 6 down.
+// "robot" = the robot's upload (its Wi-Fi). "pc" = this PC's download.
+const quality = { robot: 0, pc: 0 };
+const QWORD = ["?", "excellent", "good", "poor", "bad", "very bad", "down"];
+function renderQuality() {
+  const pill = $("#hud-signal"), worst = Math.max(quality.robot, quality.pc);
+  pill.hidden = !worst;
+  pill.classList.toggle("ok", worst > 0 && worst <= 2);
+  pill.classList.toggle("warn", worst === 3);
+  pill.classList.toggle("bad", worst >= 4);
+  const who = quality.robot >= quality.pc ? "robot Wi-Fi" : "PC network";
+  pill.querySelector("b").textContent = worst <= 2 ? "good" : `${QWORD[worst] || "?"} (${who})`;
+  pill.title = `Robot upload: ${QWORD[quality.robot] || "?"}\nPC download: ${QWORD[quality.pc] || "?"}`;
+}
+
+// ---------------- record video on this PC (MP4 in Videos\EBO Desk) ----------------
+let recording = null; // {path, start}
+function stamp() {
+  const d = new Date(), z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`;
+}
+async function startRecording() {
+  if (!sess || recording) return;
+  if (!listenOn) send(OP.LISTEN, { type: 1, open: 1 }); // robot mic on, for sound in the video
+  try {
+    const path = await invoke("record_start", { robotUid: String(sess.robot_rtc_uid), stamp: stamp() });
+    recording = { path, start: Date.now() };
+    log("recording to", path);
+  } catch (e) {
+    if (!listenOn) send(OP.LISTEN, { type: 1, open: 0 });
+    toast("Recording failed: " + errText(e), true);
   }
+  renderRecording();
 }
-function saveName() {
-  if (!naming) return;
-  const names = presetNames(naming.kind), v = $("#namer-input").value.trim();
-  if (v) names[naming.id] = v; else delete names[naming.id];
-  try { localStorage.setItem("names." + naming.kind, JSON.stringify(names)); } catch {}
-  $("#namer-input").blur();
-  renderPresets(naming.kind);
-  toast(v ? `Saved name “${v}”` : "Name removed");
+async function stopRecording(quiet = false) {
+  if (!recording) return;
+  const r = recording;
+  recording = null;
+  try { await invoke("record_stop"); } catch {}
+  if (!listenOn && sess) send(OP.LISTEN, { type: 1, open: 0 });
+  if (!quiet) toast("Video saved: " + r.path);
+  log("recording saved", r.path);
+  renderRecording();
 }
-$("#namer-save").onclick = saveName;
-$("#namer-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
-renderPresets("motion"); renderPresets("voice");
+function onRecorder(state, reason) {
+  // reason 1 = cannot write the file, 2 = no stream, 3 = too long
+  if (reason === 1) toast("Recording: cannot write the file", true);
+  if (reason === 3 && recording) stopRecording();
+}
+function renderRecording() {
+  $("#btn-record").classList.toggle("on", !!recording);
+  $("#btn-record").textContent = recording ? "■ Stop recording" : "● Record video";
+  $("#hud-rec").hidden = !recording;
+}
+setInterval(() => {
+  if (!recording) return;
+  const s = Math.floor((Date.now() - recording.start) / 1000);
+  $("#hud-rec b").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}, 500);
+$("#btn-record").onclick = () => (recording ? stopRecording() : startRecording());
+window.addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() === "r" && !e.repeat && keyActive()) recording ? stopRecording() : startRecording();
+});
 
 // ---------------- my sounds (files on this PC, played on the robot's speaker) ----------------
 let soundPlaying = null; // file name

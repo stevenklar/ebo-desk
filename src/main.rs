@@ -421,6 +421,28 @@ fn sound_stop(state: State<'_, AppState>) {
     }
 }
 
+/// Start recording the robot's video (+ sound) to Videos\EBO Desk. Returns the file path.
+#[tauri::command]
+fn record_start(app: tauri::AppHandle, state: State<'_, AppState>, robot_uid: String, stamp: String) -> Result<String, String> {
+    let uid: u32 = robot_uid.trim().parse().map_err(|_| format!("bad robot uid {robot_uid}"))?;
+    let dir = app.path().video_dir().map_err(|e| e.to_string())?.join("EBO Desk");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp: String = stamp.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    let path = dir.join(format!("ebo-{stamp}.mp4"));
+    let p = path.to_string_lossy().into_owned();
+    match state.video.lock().unwrap().as_ref() {
+        Some(s) => s.record_start(uid, &p).map(|_| p),
+        None => Err("video not running".into()),
+    }
+}
+
+#[tauri::command]
+fn record_stop(state: State<'_, AppState>) {
+    if let Some(s) = state.video.lock().unwrap().as_ref() {
+        s.record_stop();
+    }
+}
+
 #[tauri::command]
 fn video_listen(state: State<'_, AppState>, on: bool) {
     if let Some(s) = state.video.lock().unwrap().as_ref() {
@@ -454,6 +476,8 @@ fn main() {
             video_listen,
             video_talk,
             save_photo,
+            record_start,
+            record_stop,
             sound_list,
             sound_add,
             sound_delete,

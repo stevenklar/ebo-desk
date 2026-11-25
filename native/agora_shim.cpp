@@ -8,6 +8,9 @@
 
 #include "IAgoraRtcEngine.h"
 #include "IAgoraMediaEngine.h"
+#include "IAgoraMediaRecorder.h"
+#include <map>
+#include <string>
 
 using namespace agora;
 using namespace agora::rtc;
@@ -57,9 +60,17 @@ class Events : public IRtcEngineEventHandler {
   void onAudioMixingStateChanged(AUDIO_MIXING_STATE_TYPE state, AUDIO_MIXING_REASON_TYPE reason) override {
     say("mixing state %d reason %d", (int)state, (int)reason);
   }
+  void onNetworkQuality(uid_t uid, int tx, int rx) override;
   void onConnectionStateChanged(CONNECTION_STATE_TYPE state, CONNECTION_CHANGED_REASON_TYPE reason) override {
     say("connection state %d reason %d", (int)state, (int)reason);
   }
+};
+
+class RecObs : public IMediaRecorderObserver {
+ public:
+  Ctx* ctx = nullptr;
+  void onRecorderStateChanged(const char*, rtc::uid_t uid, RecorderState state, RecorderReasonCode reason) override;
+  void onRecorderInfoUpdated(const char*, rtc::uid_t, const RecorderInfo&) override {}
 };
 
 struct Ctx {
@@ -70,6 +81,11 @@ struct Ctx {
   ebo_frame_cb on_frame = nullptr;
   ebo_event_cb on_event = nullptr;
   void* ud = nullptr;
+  std::string channel;
+  RecObs rec_obs;
+  agora_refptr<IMediaRecorder> recorder;
+  std::map<uid_t, int> last_q;  // last reported quality per uid
+  bool listening = false;
   bool talking = false;  // push-to-talk: real mic is live
   bool playing = false;  // a sound file is mixed into our audio track
 };
@@ -90,6 +106,21 @@ bool FrameObs::onRenderVideoFrame(const char*, rtc::uid_t uid, VideoFrame& f) {
                   f.vBuffer, f.vStride);
   }
   return true;
+}
+
+void Events::onNetworkQuality(uid_t uid, int tx, int rx) {
+  // uid 0 = us (rx = our download). Other uid = the robot (tx = its upload).
+  // 0 unknown, 1 excellent, 2 good, 3 poor, 4 bad, 5 very bad, 6 down
+  int q = uid == 0 ? rx : tx;
+  if (!ctx) return;
+  auto it = ctx->last_q.find(uid);
+  if (it != ctx->last_q.end() && it->second == q) return;
+  ctx->last_q[uid] = q;
+  say("quality %u %d", uid, q);
+}
+
+void RecObs::onRecorderStateChanged(const char*, rtc::uid_t, RecorderState state, RecorderReasonCode reason) {
+  if (ctx) ctx->events.say("recorder state %d reason %d", (int)state, (int)reason);
 }
 
 void Events::say(const char* fmt, ...) {
@@ -115,6 +146,8 @@ void* ebo_rtc_start(const char* app_id, const char* token, const char* channel, 
   c->on_event = on_event;
   c->ud = ud;
   c->obs.ctx = c;
+  c->rec_obs.ctx = c;
+  c->channel = channel ? channel : "";
   c->events.ctx = c;
 
   c->engine = createAgoraRtcEngine();
@@ -168,9 +201,54 @@ void* ebo_rtc_start(const char* app_id, const char* token, const char* channel, 
   return c;
 }
 
+// Receive the robot's audio while listening or recording; only play it out loud when listening.
+static void apply_rx(Ctx* c) {
+  bool rx = c->listening || c->recorder;
+  c->engine->muteAllRemoteAudioStreams(!rx);
+  c->engine->adjustPlaybackSignalVolume(c->listening ? 100 : 0);
+}
+
 void ebo_rtc_listen(void* h, int on) {
   Ctx* c = static_cast<Ctx*>(h);
-  if (c && c->engine) c->engine->muteAllRemoteAudioStreams(on == 0);
+  if (!c || !c->engine) return;
+  c->listening = on != 0;
+  apply_rx(c);
+}
+
+// Record the robot's video (+ audio) to an MP4 file. robot_uid = the robot's RTC uid.
+int ebo_rtc_record_start(void* h, unsigned int robot_uid, const char* path) {
+  Ctx* c = static_cast<Ctx*>(h);
+  if (!c || !c->engine || !path) return -1;
+  if (c->recorder) return -2;  // already recording
+  RecorderStreamInfo info(c->channel.c_str(), robot_uid);
+  c->recorder = c->engine->createMediaRecorder(info);
+  if (!c->recorder) return -3;
+  c->recorder->setMediaRecorderObserver(&c->rec_obs);
+  apply_rx(c);
+  MediaRecorderConfiguration cfg;
+  cfg.storagePath = path;
+  cfg.containerFormat = FORMAT_MP4;
+  cfg.streamType = STREAM_TYPE_BOTH;
+  cfg.maxDurationMs = 2 * 60 * 60 * 1000;  // 2 h
+  cfg.recorderInfoUpdateInterval = 0;
+  int r = c->recorder->startRecording(cfg);
+  if (r != 0) {
+    c->engine->destroyMediaRecorder(c->recorder);
+    c->recorder = nullptr;
+    apply_rx(c);
+  }
+  return r;
+}
+
+int ebo_rtc_record_stop(void* h) {
+  Ctx* c = static_cast<Ctx*>(h);
+  if (!c || !c->engine || !c->recorder) return -1;
+  int r = c->recorder->stopRecording();
+  c->recorder->setMediaRecorderObserver(nullptr);
+  c->engine->destroyMediaRecorder(c->recorder);
+  c->recorder = nullptr;
+  apply_rx(c);
+  return r;
 }
 
 // Push-to-talk: publish our microphone to the robot while `on`.
@@ -208,6 +286,12 @@ void ebo_rtc_stop(void* h) {
   Ctx* c = static_cast<Ctx*>(h);
   if (!c) return;
   if (c->media) c->media->registerVideoFrameObserver(nullptr);
+  if (c->recorder) {  // finish the MP4 file before we leave
+    c->recorder->stopRecording();
+    c->recorder->setMediaRecorderObserver(nullptr);
+    c->engine->destroyMediaRecorder(c->recorder);
+    c->recorder = nullptr;
+  }
   c->on_frame = nullptr;
   c->on_event = nullptr;
   c->engine->leaveChannel();

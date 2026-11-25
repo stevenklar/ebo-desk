@@ -27,6 +27,8 @@ extern "C" {
     fn ebo_rtc_talk(h: *mut c_void, on: c_int) -> c_int;
     fn ebo_rtc_play(h: *mut c_void, path: *const c_char, volume: c_int) -> c_int;
     fn ebo_rtc_play_stop(h: *mut c_void) -> c_int;
+    fn ebo_rtc_record_start(h: *mut c_void, robot_uid: c_uint, path: *const c_char) -> c_int;
+    fn ebo_rtc_record_stop(h: *mut c_void) -> c_int;
     fn ebo_rtc_stop(h: *mut c_void);
 }
 
@@ -193,6 +195,24 @@ impl Session {
         match unsafe { ebo_rtc_play(self.handle as *mut c_void, p.as_ptr(), volume.clamp(0, 100)) } {
             0 => Ok(()),
             e => Err(format!("play failed (code {e})")),
+        }
+    }
+
+    pub fn record_start(&self, robot_uid: u32, path: &str) -> Result<(), String> {
+        if self.handle == 0 {
+            return Err("video not running".into());
+        }
+        let p = CString::new(path).map_err(|e| e.to_string())?;
+        match unsafe { ebo_rtc_record_start(self.handle as *mut c_void, robot_uid, p.as_ptr()) } {
+            0 => Ok(()),
+            -2 => Err("already recording".into()),
+            e => Err(format!("recording failed (code {e})")),
+        }
+    }
+
+    pub fn record_stop(&self) {
+        if self.handle != 0 {
+            unsafe { ebo_rtc_record_stop(self.handle as *mut c_void) };
         }
     }
 

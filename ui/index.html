@@ -54,6 +54,11 @@
           <svg viewBox="0 0 24 24"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>
           <b>–</b>
         </span>
+        <span class="pill" id="hud-signal" hidden title="Connection quality">
+          <svg viewBox="0 0 24 24"><path d="M4 20v-3M9 20v-7M14 20v-11M19 20V4"/></svg>
+          <b>–</b>
+        </span>
+        <span class="pill rec" id="hud-rec" hidden><i class="dot"></i>REC <b>0:00</b></span>
         <span class="pill" id="hud-task" hidden><b></b></span>
       </div>
 
@@ -66,7 +71,7 @@
           <kbd data-k="w">W</kbd><br>
           <kbd data-k="a">A</kbd><kbd data-k="s">S</kbd><kbd data-k="d">D</kbd>
         </div>
-        <span>drive · <kbd>Shift</kbd> boost · <kbd>Space</kbd> stop<br><kbd>T</kbd> hold to talk · <kbd>P</kbd> photo</span>
+        <span>drive · <kbd>Shift</kbd> boost · <kbd>Space</kbd> stop<br><kbd>T</kbd> hold to talk · <kbd>P</kbd> photo · <kbd>R</kbd> record</span>
       </div>
     </section>
 
@@ -93,13 +98,6 @@
           </div>
         </div>
         <div class="card">
-          <h2>Turn on the spot</h2>
-          <div class="chips" id="rotate">
-            <button data-a="-180">↺ 180°</button><button data-a="-90">↺ 90°</button><button data-a="-45">↺ 45°</button>
-            <button data-a="45">45° ↻</button><button data-a="90">90° ↻</button><button data-a="180">180° ↻</button>
-          </div>
-        </div>
-        <div class="card">
           <h2>Auto</h2>
           <div class="btn-row">
             <button id="btn-dock">Go to dock</button>
@@ -120,15 +118,11 @@
           <div class="eyes" id="eyes"></div>
         </div>
         <div class="card">
-          <h2>Tricks <small>tap to play</small></h2>
-          <div class="presets" id="motions"></div>
-        </div>
-        <div class="card">
-          <h2>Robot sounds <small>tap to play</small></h2>
-          <div class="presets" id="voices"></div>
-        </div>
-        <div class="card namer" id="namer" hidden>
-          <label class="say"><input id="namer-input" maxlength="24" autocomplete="off" placeholder="Name it…"><button id="namer-save">Save name</button></label>
+          <h2>Turn on the spot</h2>
+          <div class="chips" id="rotate">
+            <button data-a="-180">↺ 180°</button><button data-a="-90">↺ 90°</button><button data-a="-45">↺ 45°</button>
+            <button data-a="45">45° ↻</button><button data-a="90">90° ↻</button><button data-a="180">180° ↻</button>
+          </div>
         </div>
       </section>
 
@@ -198,6 +192,8 @@
             <button id="btn-photo" title="Save a photo (P)">Photo</button>
             <button id="btn-full">Full screen</button>
           </div>
+          <button id="btn-record" class="toggle rec-btn" title="Record video to Videos\EBO Desk (R)">● Record video</button>
+          <p class="hint">Photos go to Pictures\EBO Desk, videos to Videos\EBO Desk.</p>
         </div>
       </section>
 
