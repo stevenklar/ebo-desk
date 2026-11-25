@@ -185,6 +185,8 @@ function startSequence() {
   setTimeout(() => { send(OP.GET_SETTINGS); send(OP.MOTION_GET); }, 800);
 }
 function robotReachable() {
+  lastRobotAt = Date.now();
+  rejoins = 0;
   if (robotOnline === true) return;
   const wasOffline = robotOnline === false;
   robotOnline = true;
@@ -222,8 +224,33 @@ function onRtmMessage(ev) {
   else if (id === OP.MOTION || id === OP.MOTION_ECHO) { Object.assign(settings, data); renderSettings(); }
 }
 
+// ---- watchdog: the robot is silent -> rejoin with a fresh cloud session ----
+// When the robot is happy it sends 101006 about every second. If it is silent, it does
+// not know us: it stops the video after ~5 s and ignores commands. Waiting does not help.
+// A fresh cloud session + a new RTC/RTM join wakes it (same as the HA add-on).
+let lastRobotAt = 0;
+let rejoins = 0;
+const SILENT_MS = 10000, MAX_REJOINS = 4;
+function robotWatchdog() {
+  if (!sess || reconnecting || sleeping) return;
+  if (Date.now() - lastRobotAt < SILENT_MS) return;
+  if (rejoins >= MAX_REJOINS) {
+    $("#video-msg").textContent = "The robot does not answer.\nClose the EBO HOME app on your phone, then press “Wake”.";
+    $("#video-msg").hidden = false;
+    return;
+  }
+  rejoins++;
+  reconnect(`robot silent for ${SILENT_MS / 1000} s (rejoin ${rejoins}/${MAX_REJOINS})`);
+}
+
 // ---------------- connect / disconnect ----------------
+let starting = false;
 async function startDrive(rb) {
+  if (starting) return false;
+  starting = true;
+  try { return await startDriveInner(rb); } finally { starting = false; }
+}
+async function startDriveInner(rb) {
   await stopDrive();
   hideSleep();
   markActive();
@@ -251,6 +278,8 @@ async function startDrive(rb) {
     // Tokens last ~24 h: renew the whole session after 20 h.
     timers.push(setTimeout(() => reconnect("session is 20 h old"), 20 * 3600 * 1000));
     reconnectTries = 0;
+    lastRobotAt = Date.now();   // start the silence clock now
+    timers.push(setInterval(robotWatchdog, 2000));
     return true;
   } catch (err) {
     setConn("offline");
@@ -538,7 +567,11 @@ $("#btn-roam").onclick = () => {
 
 $("#sleep-wake").onclick = () => { hideSleep(); if (robot) startDrive(robot); };
 
-$("#btn-wake").onclick = () => send(OP.SLEEP, { isSleeping: false });
+$("#btn-wake").onclick = () => {
+  // Robot silent: messages cannot reach it, so rejoin. Otherwise a normal wake message.
+  if (robot && (!sess || Date.now() - lastRobotAt > 3000)) { rejoins = 0; reconnect("wake button"); }
+  else send(OP.SLEEP, { isSleeping: false });
+};
 $("#btn-sleep").onclick = () => send(OP.SLEEP, { isSleeping: true });
 $("#btn-full").onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
