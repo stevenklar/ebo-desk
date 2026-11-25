@@ -15,6 +15,8 @@ const OP = {
   QUALITY: 102055, SPEED: 103009, MOVE_MODE: 103011, DOCK: 103043,
   LASER: 103051, SAY: 103501,
   TALK: 102003, ROAM: 101061, AVOID: 103045, MOTION_GET: 103021, MOTION: 103022, MOTION_ECHO: 103024,
+  EYES: 104057, PLAY_MOTION: 103005, PLAY_VOICE: 103007, ROTATE: 103001, TALK_VOL: 102031,
+  IMAGE_STYLE: 102057, SPORTS_REC: 101049, CALL_REC: 103071, UPLOAD_CLOUD: 104099, AI_ASK: 103301,
 };
 const QUIET = new Set([OP.TELEMETRY, OP.HEARTBEAT, OP.MOVE]);
 
@@ -390,6 +392,9 @@ async function connectVideo() {
   const onEvent = new Channel();
   onEvent.onmessage = (msg) => {
     log("video:", msg);
+    // sound file finished (713) or failed (714): free the audio track again
+    const mix = /^mixing state (\d+)/.exec(msg);
+    if (mix) onMixing(Number(mix[1]));
     // token expiry, or connection state 5 = FAILED
     if (/^token-/.test(msg) || /^connection state 5 /.test(msg)) setTimeout(() => reconnect("video: " + msg), 500);
   };
@@ -418,6 +423,7 @@ async function stopDrive() {
     try { await rtm.publish(sess.robot_rtm, enc.encode(JSON.stringify({ id: OP.MOVE, type: 0, timestamp: Date.now(), sid, data: { lx: 0, ly: 0, rx: 0, ry: 0, buttons: 1 } })), { channelType: "USER" }); } catch {}
   }
   if (talking) await setTalk(false);
+  if (soundPlaying) { soundPlaying = null; renderSounds(); }
   if (videoOn) { videoOn = false; try { await invoke("video_stop"); } catch {} }
   if (rtm) { try { await rtm.logout(); } catch {} rtm = null; }
   sess = null; pendingMove = null; sendQ = []; robotOnline = null;
@@ -526,7 +532,7 @@ async function setTalk(on) {
   if (on === talking) return;
   talking = on;
   $("#btn-talk").classList.toggle("on", on);
-  if (sess) send(OP.TALK, { type: 1, open: on ? 1 : 0 });
+  if (sess && !soundPlaying) send(OP.TALK, { type: 1, open: on ? 1 : 0 });
   try { await invoke("video_talk", { on }); }
   catch (e) { log("talk", errText(e)); if (on) toast("Talk failed: " + errText(e), true); talking = false; $("#btn-talk").classList.remove("on"); }
 }
@@ -615,7 +621,188 @@ function renderSettings() {
   if (s.shootMode != null) setSeg("#night", s.shootMode);
   if (s.videoQuality != null) setSeg("#quality", s.videoQuality);
   if (s.avoidobstacle != null) $("#btn-avoid").classList.toggle("on", !!s.avoidobstacle);
+  if (s.talkbackVolume != null) { $("#talkvol").value = s.talkbackVolume; $("#talkvol-out").textContent = s.talkbackVolume; }
+  if (s.imageStyle != null) setSeg("#imgstyle", s.imageStyle);
+  if (s.sportsRecord != null) $("#sw-sportsrec").checked = !!s.sportsRecord;
+  if (s.callAutoRecording != null) $("#sw-callrec").checked = !!s.callAutoRecording;
+  if (s.videoUploadCloud != null) $("#sw-cloud").checked = !!s.videoUploadCloud;
 }
+
+// ---------------- tabs ----------------
+function openTab(name) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.querySelectorAll(".tab-page").forEach((p) => (p.hidden = p.dataset.page !== name));
+  try { localStorage.setItem("tab", name); } catch {}
+}
+$(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) openTab(b.dataset.tab); });
+try { const t = localStorage.getItem("tab"); if (t && document.querySelector(`.tabs [data-tab="${t}"]`)) openTab(t); } catch {}
+
+// ---------------- more robot settings ----------------
+slider("#talkvol", "#talkvol-out", (v) => send(OP.TALK_VOL, { talkbackVolume: v }));
+// The robot does not report image style back, so remember the last choice.
+seg("#imgstyle", (v) => { settings.imageStyle = v; send(OP.IMAGE_STYLE, { imageStyle: v }); });
+$("#sw-sportsrec").onchange = (e) => send(OP.SPORTS_REC, { sportsRecord: e.target.checked });
+$("#sw-callrec").onchange = (e) => send(OP.CALL_REC, { callAutoRecording: e.target.checked ? 1 : 0 });
+$("#sw-cloud").onchange = (e) => send(OP.UPLOAD_CLOUD, { videoUploadCloud: e.target.checked });
+$("#rotate").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (b) send(OP.ROTATE, { angle: Number(b.dataset.a) });
+});
+$("#ask-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("#ask-text").value.trim();
+  if (!q || !sess) return;
+  send(OP.AI_ASK, { modelType: 0, session: "", question: q, userId: sess.account });
+  toast("Asked EBO. It answers out loud.");
+  $("#ask-text").value = "";
+  $("#ask-text").blur();
+});
+
+// ---------------- eyes ----------------
+// mode 1 = moving eyes (style 1..6), 2 = clock (style 1..2), 3 = custom (made in the EBO HOME app).
+// The robot does not report the eyes back, so we remember the last choice.
+const EYES = [
+  ...[1, 2, 3, 4, 5, 6].map((n) => ({ mode: 1, style: n, label: `Eyes ${n}` })),
+  { mode: 2, style: 1, label: "Clock 1" }, { mode: 2, style: 2, label: "Clock 2" },
+  { mode: 3, style: 1, label: "Custom" },
+];
+const eyesKey = (e) => `${e.mode}-${e.style}`;
+function renderEyes() {
+  let cur = null;
+  try { cur = localStorage.getItem("eyes"); } catch {}
+  const box = $("#eyes");
+  box.innerHTML = "";
+  for (const e of EYES) {
+    const b = document.createElement("button");
+    b.className = `eye-tile m${e.mode} s${e.style}` + (cur === eyesKey(e) ? " on" : "");
+    b.innerHTML = e.mode === 2 ? `<span class="clock">12:00</span>` : e.mode === 3 ? `<span class="star">★</span>` : `<span class="pupils"><i></i><i></i></span>`;
+    b.append(Object.assign(document.createElement("small"), { textContent: e.label }));
+    b.onclick = () => {
+      send(OP.EYES, {
+        status: 0, mode: e.mode,
+        dynamicEyes: { autoFollow: false, styleId: e.mode === 1 ? e.style : 1 },
+        timeEyes: { styleId: e.mode === 2 ? e.style : 1 },
+        customEyes: { timeStyle: 0 },
+      });
+      try { localStorage.setItem("eyes", eyesKey(e)); } catch {}
+      renderEyes();
+    };
+    box.append(b);
+  }
+}
+renderEyes();
+
+// ---------------- tricks + robot sounds (built-in presets 0..30, names unknown) ----------------
+// You can name a preset after you saw/heard it. Names stay on this PC.
+const PRESETS = {
+  motion: { op: OP.PLAY_MOTION, key: "moveId", el: "#motions", word: "trick" },
+  voice: { op: OP.PLAY_VOICE, key: "voiceId", el: "#voices", word: "sound" },
+};
+let naming = null; // {kind, id}
+function presetNames(kind) { try { return JSON.parse(localStorage.getItem("names." + kind) || "{}"); } catch { return {}; } }
+function renderPresets(kind) {
+  const p = PRESETS[kind], names = presetNames(kind), box = $(p.el);
+  box.innerHTML = "";
+  for (let id = 0; id <= 30; id++) {
+    const b = document.createElement("button");
+    b.className = "preset" + (names[id] ? " named" : "") + (naming && naming.kind === kind && naming.id === id ? " on" : "");
+    b.innerHTML = `<b>${id}</b><small></small>`;
+    b.querySelector("small").textContent = names[id] || "";
+    b.title = names[id] ? `${names[id]} (#${id})` : `#${id}`;
+    b.onclick = () => {
+      send(p.op, { cycleMode: 0, [p.key]: id });
+      naming = { kind, id };
+      $("#namer").hidden = false;
+      $("#namer-input").value = names[id] || "";
+      $("#namer-input").placeholder = `Name ${p.word} #${id}…`;
+      renderPresets("motion"); renderPresets("voice");
+    };
+    box.append(b);
+  }
+}
+function saveName() {
+  if (!naming) return;
+  const names = presetNames(naming.kind), v = $("#namer-input").value.trim();
+  if (v) names[naming.id] = v; else delete names[naming.id];
+  try { localStorage.setItem("names." + naming.kind, JSON.stringify(names)); } catch {}
+  $("#namer-input").blur();
+  renderPresets(naming.kind);
+  toast(v ? `Saved name “${v}”` : "Name removed");
+}
+$("#namer-save").onclick = saveName;
+$("#namer-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } });
+renderPresets("motion"); renderPresets("voice");
+
+// ---------------- my sounds (files on this PC, played on the robot's speaker) ----------------
+let soundPlaying = null; // file name
+let soundList = [];
+async function loadSounds() {
+  try { soundList = await invoke("sound_list"); } catch (e) { log("sounds", errText(e)); soundList = []; }
+  renderSounds();
+}
+function renderSounds() {
+  const ul = $("#sounds");
+  ul.innerHTML = "";
+  if (!soundList.length) ul.innerHTML = `<li class="empty">No sounds yet.</li>`;
+  for (const n of soundList) {
+    const li = document.createElement("li");
+    li.classList.toggle("on", soundPlaying === n);
+    li.innerHTML = `<button class="play" title="Play on EBO"></button><span></span><button class="del ghost" title="Remove">✕</button>`;
+    li.querySelector("span").textContent = n.replace(/\.[^.]+$/, "");
+    li.querySelector(".play").textContent = soundPlaying === n ? "■" : "▶";
+    li.querySelector(".play").onclick = () => (soundPlaying === n ? stopSound() : playSound(n));
+    li.querySelector(".del").onclick = async () => {
+      if (soundPlaying === n) await stopSound();
+      try { await invoke("sound_delete", { name: n }); } catch (e) { toast(errText(e), true); }
+      loadSounds();
+    };
+    ul.append(li);
+  }
+  $("#btn-sound-stop").disabled = !soundPlaying;
+}
+async function playSound(name) {
+  if (!sess) { toast("Connect to EBO first", true); return; }
+  send(OP.TALK, { type: 1, open: 1 }); // open the robot's speaker for our audio
+  try {
+    await invoke("sound_play", { name, volume: 100 });
+    soundPlaying = name;
+    log("sound play", name);
+  } catch (e) {
+    toast("Could not play: " + errText(e), true);
+    if (!talking) send(OP.TALK, { type: 1, open: 0 });
+  }
+  renderSounds();
+}
+async function stopSound() {
+  try { await invoke("sound_stop"); } catch {}
+  if (soundPlaying && !talking && sess) send(OP.TALK, { type: 1, open: 0 });
+  soundPlaying = null;
+  renderSounds();
+}
+function onMixing(state) {
+  // 713 = finished, 714 = failed
+  if (state === 714) toast("Sound could not play (file format?)", true);
+  if ((state === 713 || state === 714) && soundPlaying) stopSound();
+}
+$("#btn-sound-stop").onclick = stopSound;
+async function addSoundFiles(files) {
+  for (const f of files) {
+    try {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      const name = await invoke("sound_add", buf, { headers: { "x-name": encodeURIComponent(f.name) } });
+      toast("Added " + name);
+    } catch (e) { toast(errText(e), true); }
+  }
+  loadSounds();
+}
+$("#sound-file").onchange = (e) => { addSoundFiles([...e.target.files]); e.target.value = ""; };
+{
+  const d = $("#drop");
+  d.addEventListener("dragover", (e) => { e.preventDefault(); d.classList.add("over"); });
+  d.addEventListener("dragleave", () => d.classList.remove("over"));
+  d.addEventListener("drop", (e) => { e.preventDefault(); d.classList.remove("over"); addSoundFiles([...e.dataTransfer.files]); });
+}
+loadSounds();
 
 // ---------------- wiring ----------------
 $("#btn-settings").onclick = () => openSettings();

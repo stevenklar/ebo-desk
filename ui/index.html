@@ -71,61 +71,156 @@
     </section>
 
     <aside class="panel">
-      <div class="card">
-        <h2>Drive</h2>
-        <label class="row">
-          <span>Speed</span>
-          <input type="range" id="speed" min="1" max="100" value="50">
-          <output id="speed-out">50</output>
-        </label>
-        <div class="seg" id="move-mode" role="radiogroup" aria-label="Driving mode">
-          <button data-v="0">Smooth</button><button data-v="1">Racing</button>
-        </div>
-        <div class="btn-row">
-          <button id="btn-dock">Go to dock</button>
-          <button id="btn-avoid" class="toggle" title="Robot avoids obstacles">Avoid obstacles</button>
-          <button id="btn-roam" class="toggle" title="Robot drives around by itself">Roam</button>
-          <button id="btn-laser" class="toggle" hidden>Laser</button>
-        </div>
-      </div>
+      <nav class="tabs" role="tablist">
+        <button data-tab="drive" class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M12 3v6.5M3.5 14.5l6.2-1.6M20.5 14.5l-6.2-1.6"/></svg>Drive</button>
+        <button data-tab="fun"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5v1M15 9.5v1"/></svg>Fun</button>
+        <button data-tab="sound"><svg viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>Sound</button>
+        <button data-tab="camera"><svg viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="13" rx="3"/><circle cx="12" cy="13" r="3.5"/><path d="M8.5 6.5 10 4h4l1.5 2.5"/></svg>Camera</button>
+        <button data-tab="robot"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Robot</button>
+      </nav>
 
-      <div class="card">
-        <h2>Camera</h2>
-        <div class="seg" id="night" role="radiogroup" aria-label="Night vision">
-          <button data-v="0">Auto</button><button data-v="1">Day</button><button data-v="2">Night</button>
+      <!-- Drive -->
+      <section class="tab-page" data-page="drive">
+        <div class="card">
+          <h2>Driving</h2>
+          <label class="row">
+            <span>Speed</span>
+            <input type="range" id="speed" min="1" max="100" value="50">
+            <output id="speed-out">50</output>
+          </label>
+          <div class="seg" id="move-mode" role="radiogroup" aria-label="Driving mode">
+            <button data-v="0">Smooth</button><button data-v="1">Racing</button>
+          </div>
         </div>
-        <div class="seg" id="quality" role="radiogroup" aria-label="Video quality">
-          <button data-v="1">Low</button><button data-v="2">Medium</button><button data-v="3">High</button>
+        <div class="card">
+          <h2>Turn on the spot</h2>
+          <div class="chips" id="rotate">
+            <button data-a="-180">↺ 180°</button><button data-a="-90">↺ 90°</button><button data-a="-45">↺ 45°</button>
+            <button data-a="45">45° ↻</button><button data-a="90">90° ↻</button><button data-a="180">180° ↻</button>
+          </div>
         </div>
-        <div class="btn-row">
-          <button id="btn-wake">Wake</button>
-          <button id="btn-sleep">Sleep</button>
-          <button id="btn-photo" title="Save a photo (P)">Photo</button>
-          <button id="btn-full">Full screen</button>
+        <div class="card">
+          <h2>Auto</h2>
+          <div class="btn-row">
+            <button id="btn-dock">Go to dock</button>
+            <button id="btn-avoid" class="toggle" title="Robot avoids obstacles">Avoid obstacles</button>
+          </div>
+          <div class="btn-row">
+            <button id="btn-roam" class="toggle" title="Robot drives around by itself">Roam</button>
+            <button id="btn-laser" class="toggle" hidden>Laser</button>
+          </div>
+          <p class="hint">Roam works only when EBO is off the dock.</p>
         </div>
-      </div>
+      </section>
 
-      <div class="card">
-        <h2>Sound</h2>
-        <label class="row">
-          <span>Volume</span>
-          <input type="range" id="volume" min="0" max="100" value="60">
-          <output id="volume-out">60</output>
-        </label>
-        <div class="btn-row">
-          <button id="btn-listen" class="toggle">Listen</button>
-          <button id="btn-talk" class="toggle" title="Hold to talk (or hold T)">Hold to talk</button>
+      <!-- Fun -->
+      <section class="tab-page" data-page="fun" hidden>
+        <div class="card">
+          <h2>Eyes</h2>
+          <div class="eyes" id="eyes"></div>
         </div>
-        <form id="say-form" class="say">
-          <input id="say-text" placeholder="Make EBO say something…" autocomplete="off">
-          <button type="submit">Say</button>
-        </form>
-      </div>
+        <div class="card">
+          <h2>Tricks <small>tap to play</small></h2>
+          <div class="presets" id="motions"></div>
+        </div>
+        <div class="card">
+          <h2>Robot sounds <small>tap to play</small></h2>
+          <div class="presets" id="voices"></div>
+        </div>
+        <div class="card namer" id="namer" hidden>
+          <label class="say"><input id="namer-input" maxlength="24" autocomplete="off" placeholder="Name it…"><button id="namer-save">Save name</button></label>
+        </div>
+      </section>
 
-      <details class="card log-card">
-        <summary>Message log</summary>
-        <pre id="log"></pre>
-      </details>
+      <!-- Sound -->
+      <section class="tab-page" data-page="sound" hidden>
+        <div class="card">
+          <h2>Speaker</h2>
+          <label class="row">
+            <span>Volume</span>
+            <input type="range" id="volume" min="0" max="100" value="60">
+            <output id="volume-out">60</output>
+          </label>
+          <label class="row">
+            <span>Talk vol.</span>
+            <input type="range" id="talkvol" min="0" max="100" value="80">
+            <output id="talkvol-out">80</output>
+          </label>
+          <div class="btn-row">
+            <button id="btn-listen" class="toggle">Listen</button>
+            <button id="btn-talk" class="toggle" title="Hold to talk (or hold T)">Hold to talk</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Speak</h2>
+          <form id="say-form" class="say">
+            <input id="say-text" placeholder="Make EBO say something…" autocomplete="off">
+            <button type="submit">Say</button>
+          </form>
+          <form id="ask-form" class="say">
+            <input id="ask-text" placeholder="Ask EBO's AI a question…" autocomplete="off">
+            <button type="submit">Ask</button>
+          </form>
+        </div>
+        <div class="card">
+          <h2>My sounds</h2>
+          <label class="drop" id="drop">
+            <input type="file" id="sound-file" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" multiple hidden>
+            <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <span>Drop sound files here, or click to add</span>
+          </label>
+          <ul class="sounds" id="sounds"></ul>
+          <div class="btn-row"><button id="btn-sound-stop" disabled>■ Stop sound</button></div>
+          <p class="hint">EBO's speaker uses phone quality. Voices and effects sound best.</p>
+        </div>
+      </section>
+
+      <!-- Camera -->
+      <section class="tab-page" data-page="camera" hidden>
+        <div class="card">
+          <h2>Picture</h2>
+          <span class="lbl">Night vision</span>
+          <div class="seg" id="night" role="radiogroup" aria-label="Night vision">
+            <button data-v="0">Auto</button><button data-v="1">Day</button><button data-v="2">Night</button>
+          </div>
+          <span class="lbl">Quality</span>
+          <div class="seg" id="quality" role="radiogroup" aria-label="Video quality">
+            <button data-v="1">Low</button><button data-v="2">Medium</button><button data-v="3">High</button>
+          </div>
+          <span class="lbl">Style</span>
+          <div class="seg" id="imgstyle" role="radiogroup" aria-label="Image style">
+            <button data-v="0">Standard</button><button data-v="1">Vivid</button><button data-v="2">Soft</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Actions</h2>
+          <div class="btn-row">
+            <button id="btn-photo" title="Save a photo (P)">Photo</button>
+            <button id="btn-full">Full screen</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Robot -->
+      <section class="tab-page" data-page="robot" hidden>
+        <div class="card">
+          <h2>Power</h2>
+          <div class="btn-row">
+            <button id="btn-wake">Wake</button>
+            <button id="btn-sleep">Sleep</button>
+          </div>
+        </div>
+        <div class="card">
+          <h2>Recording</h2>
+          <label class="switch"><span>Record motion events</span><input type="checkbox" id="sw-sportsrec"><i></i></label>
+          <label class="switch"><span>Auto-record calls</span><input type="checkbox" id="sw-callrec"><i></i></label>
+          <label class="switch"><span>Upload videos to cloud</span><input type="checkbox" id="sw-cloud"><i></i></label>
+        </div>
+        <details class="card log-card">
+          <summary>Message log</summary>
+          <pre id="log"></pre>
+        </details>
+      </section>
     </aside>
   </main>
 

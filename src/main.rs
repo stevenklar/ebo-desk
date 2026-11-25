@@ -320,6 +320,107 @@ fn save_photo(app: tauri::AppHandle, state: State<'_, AppState>, stamp: String) 
     Ok(path.to_string_lossy().into_owned())
 }
 
+// ---------------- sound library (<app config dir>/sounds) ----------------
+
+const SOUND_EXT: &[&str] = &["mp3", "wav", "m4a", "aac", "ogg", "flac"];
+
+fn sounds_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?.join("sounds");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
+}
+
+/// Keep only a plain file name with a known audio extension (no paths).
+fn safe_sound_name(name: &str) -> Result<String, String> {
+    let base = name.rsplit(['/', '\\']).next().unwrap_or("");
+    let clean: String = base
+        .chars()
+        .map(|c| if c.is_alphanumeric() || " ._-()".contains(c) { c } else { '_' })
+        .collect();
+    let clean = clean.trim().trim_start_matches('.').to_string();
+    let ext = clean.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    if clean.is_empty() || !clean.contains('.') || !SOUND_EXT.contains(&ext.as_str()) {
+        return Err(format!("not a sound file: {name} (use {})", SOUND_EXT.join(", ")));
+    }
+    Ok(clean)
+}
+
+#[tauri::command]
+fn sound_list(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = std::fs::read_dir(sounds_dir(&app)?)
+        .map_err(|e| e.to_string())?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| safe_sound_name(n).map(|c| &c == n).unwrap_or(false))
+        .collect();
+    out.sort_by_key(|n| n.to_lowercase());
+    Ok(out)
+}
+
+/// Body = raw file bytes. Header `x-name` = URI-encoded file name. Returns the saved name.
+#[tauri::command]
+fn sound_add(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("expected raw file bytes".into());
+    };
+    if bytes.len() > 50 * 1024 * 1024 {
+        return Err("file is bigger than 50 MB".into());
+    }
+    let raw = request
+        .headers()
+        .get("x-name")
+        .and_then(|v| v.to_str().ok())
+        .ok_or("missing file name")?;
+    let decoded = percent_decode(raw);
+    let name = safe_sound_name(&decoded)?;
+    std::fs::write(sounds_dir(&app)?.join(&name), bytes).map_err(|e| e.to_string())?;
+    Ok(name)
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[tauri::command]
+fn sound_delete(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    let name = safe_sound_name(&name)?;
+    std::fs::remove_file(sounds_dir(&app)?.join(name)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sound_play(app: tauri::AppHandle, state: State<'_, AppState>, name: String, volume: i32) -> Result<(), String> {
+    let name = safe_sound_name(&name)?;
+    let path = sounds_dir(&app)?.join(name);
+    if !path.is_file() {
+        return Err("sound file not found".into());
+    }
+    match state.video.lock().unwrap().as_ref() {
+        Some(s) => s.play(&path.to_string_lossy(), volume),
+        None => Err("video not running".into()),
+    }
+}
+
+#[tauri::command]
+fn sound_stop(state: State<'_, AppState>) {
+    if let Some(s) = state.video.lock().unwrap().as_ref() {
+        s.play_stop();
+    }
+}
+
 #[tauri::command]
 fn video_listen(state: State<'_, AppState>, on: bool) {
     if let Some(s) = state.video.lock().unwrap().as_ref() {
@@ -353,6 +454,11 @@ fn main() {
             video_listen,
             video_talk,
             save_photo,
+            sound_list,
+            sound_add,
+            sound_delete,
+            sound_play,
+            sound_stop,
             get_settings,
             save_settings,
             connect,

@@ -54,6 +54,9 @@ class Events : public IRtcEngineEventHandler {
   }
   void onTokenPrivilegeWillExpire(const char*) override { say("token-will-expire"); }
   void onRequestToken() override { say("token-expired"); }
+  void onAudioMixingStateChanged(AUDIO_MIXING_STATE_TYPE state, AUDIO_MIXING_REASON_TYPE reason) override {
+    say("mixing state %d reason %d", (int)state, (int)reason);
+  }
   void onConnectionStateChanged(CONNECTION_STATE_TYPE state, CONNECTION_CHANGED_REASON_TYPE reason) override {
     say("connection state %d reason %d", (int)state, (int)reason);
   }
@@ -67,7 +70,19 @@ struct Ctx {
   ebo_frame_cb on_frame = nullptr;
   ebo_event_cb on_event = nullptr;
   void* ud = nullptr;
+  bool talking = false;  // push-to-talk: real mic is live
+  bool playing = false;  // a sound file is mixed into our audio track
 };
+
+// Publish our audio track while talking or playing. The mic signal is muted unless talking.
+static int apply_audio(Ctx* c) {
+  bool on = c->talking || c->playing;
+  c->engine->muteRecordingSignal(!c->talking);
+  c->engine->enableLocalAudio(on);
+  ChannelMediaOptions o;
+  o.publishMicrophoneTrack = on;
+  return c->engine->updateChannelMediaOptions(o);
+}
 
 bool FrameObs::onRenderVideoFrame(const char*, rtc::uid_t uid, VideoFrame& f) {
   if (ctx && ctx->on_frame && f.yBuffer && f.uBuffer && f.vBuffer) {
@@ -162,10 +177,31 @@ void ebo_rtc_listen(void* h, int on) {
 int ebo_rtc_talk(void* h, int on) {
   Ctx* c = static_cast<Ctx*>(h);
   if (!c || !c->engine) return -1;
-  c->engine->enableLocalAudio(on != 0);
-  ChannelMediaOptions o;
-  o.publishMicrophoneTrack = on != 0;
-  return c->engine->updateChannelMediaOptions(o);
+  c->talking = on != 0;
+  return apply_audio(c);
+}
+
+// Play a sound file (mp3, wav, m4a, ...) on the robot's speaker. volume 0..100.
+int ebo_rtc_play(void* h, const char* path, int volume) {
+  Ctx* c = static_cast<Ctx*>(h);
+  if (!c || !c->engine || !path) return -1;
+  c->engine->stopAudioMixing();
+  c->playing = true;
+  int r = apply_audio(c);
+  if (r != 0) return r;
+  c->engine->adjustAudioMixingVolume(volume);
+  r = c->engine->startAudioMixing(path, false, 1);
+  if (r != 0) { c->playing = false; apply_audio(c); }
+  return r;
+}
+
+// Stop the sound file (also call this after "mixing state 713/714" to free the track).
+int ebo_rtc_play_stop(void* h) {
+  Ctx* c = static_cast<Ctx*>(h);
+  if (!c || !c->engine) return -1;
+  c->engine->stopAudioMixing();
+  c->playing = false;
+  return apply_audio(c);
 }
 
 void ebo_rtc_stop(void* h) {
